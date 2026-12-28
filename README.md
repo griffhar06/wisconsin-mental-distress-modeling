@@ -6,6 +6,8 @@ This project investigates how demographic and behavioral factors relate to frequ
 
 This analysis was completed in Fall 2026 as part of a collaborative public health project through BioKind Analytics at the University of Wisconsin–Madison. This repository contains my individual contribution to the broader project.
 
+**[View the complete analysis](https://griffhar06.github.io/wisconsin-mental-distress-modeling/)**
+
 ## Data
 
 The analysis integrates county-level public health and demographic data from two sources:
