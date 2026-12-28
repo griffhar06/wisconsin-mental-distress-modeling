@@ -1,0 +1,533 @@
+---
+title: "BioKind Public Health Project"
+author: "Griffin Harris"
+date: "2026-11-04"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(tidyverse)
+library(dplyr)
+options(scipen=1)
+library(car)
+library(corrplot)
+```
+# Data Sources
+Education, age, and income data were collected by the Census Bureau through the [American Community Survey (ACS)](https://www.census.gov/programs-surveys/acs.html). We are using the 2024 5-year estimates, covering 2020-2024 and released in January 2026. Physical inactivity and mental distress data were obtained from the [Centers for Disease Control and Prevention's (CDC) 2024 PLACES release](https://www.cdc.gov/places/about/index.html). These are model-based county-level estimates generated using data from the 2022 Behavioral Risk Factor Surveillance System (BRFSS), 2022 Census population estimates, and 2018–2022 ACS estimates. The two datasets rely on data from different time periods, which is worth considering when interpreting our results.
+
+# Data Cleaning
+```{r}
+# Read the original CSV files
+health = read.csv("data/places_health.csv")
+
+# Helper function to extract one variable from an ACS file
+get_acs = function(filename, row_label, column_text, new_name) {
+  x = read.csv(filename, check.names = FALSE)
+  labels = trimws(gsub("\u00a0", " ", x[[1]], fixed = TRUE))
+  row = which(labels == row_label)[1]
+  cols = grep(column_text, names(x), fixed = TRUE)
+
+  stopifnot(!is.na(row), length(cols) == 72)
+
+  values = as.numeric(gsub("[,$%]", "",
+                 unlist(x[row, cols], use.names = FALSE)))
+
+  result = data.frame(
+    county = sub(" County, Wisconsin.*", "", names(x)[cols]),
+    value = values
+  )
+  names(result)[2] = new_name
+  result
+}
+
+# Extract ACS variables
+income = get_acs("data/acs_income.csv", "Households",
+                  "!!Median income (dollars)!!Estimate",
+                  "median_income")
+
+age = get_acs("data/acs_age.csv", "Median age (years)",
+               "!!Total!!Estimate", "median_age")
+
+education = get_acs("data/acs_education.csv",
+                     "High school graduate or higher",
+                     "!!Percent!!Estimate",
+                     "pct_high_school_or_higher")
+
+# Extract crude prevalence from CDC PLACES
+health = subset(health, Data_Value_Type == "Crude prevalence")
+
+mental = subset(health, MeasureId == "MHLTH",
+                 select = c(LocationName, LocationID, Data_Value))
+names(mental) = c("county", "county_fips", "mental_distress_pct")
+
+inactivity = subset(health, MeasureId == "LPA",
+                     select = c(LocationName, Data_Value))
+names(inactivity) = c("county", "physical_inactivity_pct")
+
+# Combine all county datasets
+county_data = Reduce(
+  function(a, b) merge(a, b, by = "county", all.x = TRUE),
+  list(mental, inactivity, income, age, education)
+)
+
+county_data = county_data[order(county_data$county), ]
+rownames(county_data) = NULL
+county_data$county_fips = sprintf("%05d",
+                                   as.integer(county_data$county_fips))
+
+# Check the result
+stopifnot(nrow(county_data) == 72, !anyNA(county_data))
+head(county_data)
+
+# Export
+write.csv(county_data, "data/wisconsin_county_clean.csv",
+          row.names = FALSE)
+
+```
+
+We have created our combined dataset with each county's name, FIPS number, estimated frequent mental distress prevalence, estimated physical inactivity prevalence, median household income, median age, and percentage with a high school diploma or higher. Frequent mental distress and physical inactivity are defined as follows:
+
+- Reported frequent mental distress
+  - Estimated percentage of adults who reported that their mental health (including stress, depression, and problems with emotions) was not good for 14 or more days during the past 30 days. 
+- Reported physical inactivity
+  - Estimated percentage of adults who responded no to the question, "During the past month, other than your regular job, did you participate in any physical activities or exercises such as running, calisthenics, golf, gardening, or walking for exercise?"
+
+# Data Overview
+### Mental Distress
+#### Distribution
+```{r}
+hist(county_data$mental_distress_pct,
+     main = "Frequent Mental Distress in Wisconsin Counties",
+     xlab = "Adults Experiencing Frequent Mental Distress (%)",
+     ylab = "Number of Counties",
+     col = "lightblue",
+     border = "black")
+```
+
+#### Summary Statistics
+```{r}
+summary(county_data$mental_distress_pct)
+sd(county_data$mental_distress_pct)
+```
+
+#### Observations
+```{r}
+x = county_data$mental_distress_pct
+lower = unname(quantile(x, 0.25) - 1.5 * IQR(x))
+upper = unname(quantile(x, 0.75) + 1.5 * IQR(x))
+lower
+upper
+county_data[x < lower | x > upper,
+            c("county", "mental_distress_pct")]
+```
+There appear to be two outliers in frequent mental distress (Kenosha and Menominee Counties), both above the upper fence of Q3 + 1.5*IQR = 18.3625. The data appears roughly symmetric, with the mean and median being very similar, and does not seem to be heavily skewed. Menominee County is the more extreme outlier, at 21.1%.
+
+### Physical Inactivity
+
+#### Distribution
+```{r}
+hist(county_data$physical_inactivity_pct,
+     main = "Physical Inactivity in Wisconsin Counties",
+     xlab = "Adults Reporting No Leisure Physical Activity (%)",
+     ylab = "Number of Counties",
+     col = "lightblue",
+     border = "black")
+```
+
+#### Summary Statistics
+```{r}
+summary(county_data$physical_inactivity_pct)
+sd(county_data$physical_inactivity_pct)
+```
+
+#### Observations
+```{r}
+x = county_data$physical_inactivity_pct
+lower = unname(quantile(x, 0.25) - 1.5 * IQR(x))
+upper = unname(quantile(x, 0.75) + 1.5 * IQR(x))
+lower
+upper
+county_data[x < lower | x > upper,
+            c("county", "physical_inactivity_pct")]
+```
+The data appears approximately symmetric and unskewed, with the mean and median nearly identical. There appear to be two outliers: Marquette County at 30.6%, above the upper fence of 29.9375%, and St. Croix County at 17.6%, slightly below the lower fence of 17.6375%. 
+
+### Median Household Income
+
+#### Distribution
+```{r}
+hist(county_data$median_income,
+     main = "Median Household Income in Wisconsin Counties",
+     xlab = "Median Household Income (US Dollars)",
+     ylab = "Number of Counties",
+     col = "lightblue",
+     border = "black")
+```
+
+#### Summary Statistics
+```{r}
+summary(county_data$median_income)
+sd(county_data$median_income)
+```
+
+#### Observations
+```{r}
+x = county_data$median_income
+lower = unname(quantile(x, 0.25) - 1.5 * IQR(x))
+upper = unname(quantile(x, 0.75) + 1.5 * IQR(x))
+lower
+upper
+county_data[x < lower | x > upper,
+            c("county", "median_income")]
+```
+
+The data seems to have a strong right skew, as well as four outliers (Ozaukee, St. Croix, Washington, and Waukesha Counties) above the 95146.5 upper fence. The mean and median are still decently similar.
+
+### Median Age
+
+#### Distribution
+```{r}
+hist(county_data$median_age,
+     main = "Median Age in Wisconsin Counties",
+     xlab = "Median Age (Years)",
+     ylab = "Number of Counties",
+     col = "lightblue",
+     border = "black")
+```
+
+#### Summary Statistics
+```{r}
+summary(county_data$median_age)
+sd(county_data$median_age)
+```
+
+#### Observations
+```{r}
+x = county_data$median_age
+lower = unname(quantile(x, 0.25) - 1.5 * IQR(x))
+upper = unname(quantile(x, 0.75) + 1.5 * IQR(x))
+lower
+upper
+county_data[x < lower | x > upper,
+            c("county", "median_age")]
+```
+The distribution is not symmetric and appears to have a slight right skew, but with no outliers.
+
+### Education
+
+#### Distribution
+```{r}
+hist(county_data$pct_high_school_or_higher,
+     main = "Educational Attainment in Wisconsin Counties",
+     xlab = "Adults with High School Diploma or Higher (%)",
+     ylab = "Number of Counties",
+     col = "lightblue",
+     border = "black")
+```
+
+#### Summary Statistics
+```{r}
+summary(county_data$pct_high_school_or_higher)
+sd(county_data$pct_high_school_or_higher)
+```
+
+#### Observations
+```{r}
+x = county_data$pct_high_school_or_higher
+lower = unname(quantile(x, 0.25) - 1.5 * IQR(x))
+upper = unname(quantile(x, 0.75) + 1.5 * IQR(x))
+lower
+upper
+county_data[x < lower | x > upper,
+            c("county", "pct_high_school_or_higher")]
+```
+In this case, we have a very large lower outlier in Clark County, giving the data a noticeable left skew, although most counties are still clustered around the center of the distribution.
+
+# Preliminary Analysis
+
+## Scatterplots
+
+### Physical Inactivity
+```{r}
+plot(county_data$physical_inactivity_pct,
+     county_data$mental_distress_pct,
+     main = "Physical Inactivity vs. Frequent Mental Distress",
+     xlab = "Physically Inactive Adults (%)",
+     ylab = "Adults Experiencing Frequent Mental Distress (%)",
+     col = "lightblue",
+     pch = 19)
+
+abline(lm(mental_distress_pct ~ physical_inactivity_pct,
+          data = county_data), col = "red", lwd = 2)
+```
+
+#### Observations
+There appears to be a decently strong, positive relationship between physical inactivity and mental distress. The relationship also seems linear. Menominee County, the noted outlier in mental distress earlier, deviates substantially from the pattern of the rest of the data.
+
+### Median Household Income
+```{r}
+plot(county_data$median_income,
+     county_data$mental_distress_pct,
+     main = "Median Household Income vs. Frequent Mental Distress",
+     xlab = "Median Household Income (US Dollars)",
+     ylab = "Adults Experiencing Frequent Mental Distress (%)",
+     col = "lightblue",
+     pch = 19)
+
+abline(lm(mental_distress_pct ~ median_income,
+          data = county_data), col = "red", lwd = 2)
+```
+
+#### Observations
+While there does seem to be a slight negative relationship, it does not appear to be very strong. There is no obvious curvature to the data, and Menominee County is once again a major deviation. 
+
+### Median Age
+```{r}
+plot(county_data$median_age,
+     county_data$mental_distress_pct,
+     main = "Median Age vs. Frequent Mental Distress",
+     xlab = "Median Age (Years)",
+     ylab = "Adults Experiencing Frequent Mental Distress (%)",
+     col = "lightblue",
+     pch = 19)
+
+abline(lm(mental_distress_pct ~ median_age,
+          data = county_data), col = "red", lwd = 2)
+```
+
+#### Observations
+The data demonstrates a fairly strong negative relationship. There is again no obvious curvature, and Menominee County is still a major outlier.
+
+### Educational Attainment
+```{r}
+plot(county_data$pct_high_school_or_higher,
+     county_data$mental_distress_pct,
+     main = "Education vs. Frequent Mental Distress",
+     xlab = "Adults with High School Diploma or Higher (%)",
+     ylab = "Adults Experiencing Frequent Mental Distress (%)",
+     col = "lightblue",
+     pch = 19)
+
+abline(lm(mental_distress_pct ~ pct_high_school_or_higher,
+          data = county_data), col = "red", lwd = 2)
+```
+
+### Observations
+While there appears to be a negative linear relationship between the variables, it appears rather weak. Additionally, Clark County may have high leverage in the simple linear regression due to its substantially lower educational attainment. This  influence warrants further investigation during regression diagnostics.
+
+## Correlation Analysis
+```{r}
+variables = county_data[, c(
+  "mental_distress_pct",
+  "physical_inactivity_pct",
+  "median_income",
+  "median_age",
+  "pct_high_school_or_higher"
+)]
+
+cor_matrix = cor(variables)
+
+colnames(cor_matrix) <- rownames(cor_matrix) <- c(
+  "Mental Distress",
+  "Physical Inactivity",
+  "Median Income",
+  "Median Age",
+  "Education"
+)
+
+corrplot(
+  cor_matrix,
+  method = "color",
+  type = "lower",
+  addCoef.col = "black",
+  number.cex = 1.2,
+  tl.cex = 1.2,
+  tl.col = "black",
+  tl.srt = 45,
+  diag = FALSE
+)
+```
+
+#### Observations
+Physical inactivity and median income have a relatively strong negative correlation, suggesting possible multicollinearity. This is worth investigating with VIF and keeping an eye on later down the line when fitting our model. The remaining predictors share moderate correlation at best, and none of them suggest an obvious reason to remove a variable. Additionally, median age and physical inactivity show the strongest linear relationships with frequent mental distress.
+
+
+# Our Model
+## Fitting the Model and Summary
+```{r}
+lm = lm(mental_distress_pct ~ physical_inactivity_pct + median_income + median_age + pct_high_school_or_higher, data = county_data)
+summary(lm)
+```
+The model seems to fit the data fairly well, with an R-squared of 0.7788, meaning that our four predictors explain about 78% of the variation in county mental distress estimates. The adjusted R-squared is also fairly high at 0.7656, and the residual standard error is around 0.595 percentage points. All four predictors have statistically significant coefficients.
+
+Holding the other variables constant, a one-percentage-point increase in physical inactivity is associated with a 0.339-percentage-point increase in mental distress, while a one-year increase in median age is associated with a 0.205-percentage-point decrease. A $10,000 increase in median income is associated with a decrease of about 0.302 percentage points. Interestingly, education has a positive coefficient of 0.171, despite having a negative correlation with mental distress earlier. This is worth keeping in mind as we continue our analysis. 
+
+The intercept is not significant, but it does not have much practical meaning here because a county with all four predictors equal to zero would not be realistic. These results are promising, although they only describe how well the model fits the data we used to create it.
+
+## Multicollinearity Investigation
+```{r}
+car::vif(lm)
+```
+The VIF values range from about 1.49 to 2.65, suggesting that multicollinearity is not a major concern for our model. Physical inactivity and median income have the highest VIFs, which makes sense given their relatively strong negative correlation from earlier. However, all four values are well below 5, so there does not seem to be a reason to remove any predictors due to multicollinearity.
+
+## Regression Diagnostics
+```{r}
+plot(lm, which = 1)
+plot(lm, which = 2)
+plot(lm, which = 3)
+plot(lm, which = 5)
+```
+
+The residuals vs. fitted plot looks mostly random, with no obvious curvature for most counties. There is an upward turn in the red line at higher fitted values, although this appears to be influenced by the small number of counties in that range, particularly Menominee. The Q-Q plot follows the reference line fairly closely, with some deviation at the ends, so the residuals appear approximately normal. The scale-location plot shows a slight increase in residual spread at higher fitted values, which could indicate some nonconstant variance, but there are relatively few counties in that range. Finally, the residuals vs. leverage plot identifies a few counties that may have a substantial influence on the regression. Overall, the diagnostics seem reasonably good, although these unusual observations are worth investigating further.
+
+There appears to be three counties worth investigating, namely rows 10, 30, and 40. We can identify these counties as Clark, Kenosha, and Menominee Counties.
+```{r}
+county_data[c(10, 30, 40),
+            c("county", "mental_distress_pct",
+              "physical_inactivity_pct",
+              "median_income", "median_age",
+              "pct_high_school_or_higher")]
+```
+Clark, Kenosha, and Menominee showed up as outliers earlier. Clark was an outlier in educational attainment, while Kenosha and Menominee were outliers in mental distress. In the leverage plot, Clark has especially high leverage, likely because its education percentage is so much lower than that of most counties. Kenosha has a relatively large residual, while Menominee stands out for both its residual and its leverage.
+
+### Cook's Distance
+```{r}
+cook_results = data.frame(
+  county = county_data$county,
+  leverage = hatvalues(lm),
+  cooks_distance = cooks.distance(lm),
+  standardized_residual = rstandard(lm)
+)
+
+cook_results[cook_results$cooks_distance > 4/nrow(county_data), ]
+```
+
+All three counties that we identified, as well as Pierce County, have Cook's distances exceeding our threshold of 4/n = 0.056, so we will investigate further. Clark has the highest leverage (0.379), but a relatively small standardized residual (0.926). Pierce and Kenosha have much lower leverage (0.071 and 0.054), but Kenosha has the largest standardized residual (2.751), and Pierce's is the second largest (2.06). Menominee combines high leverage (0.282) with a fairly large standardized residual (2.058), giving it the highest Cook's distance (0.333). This suggests that Menominee may have the greatest influence on the model. Exceeding the threshold does not necessarily mean that a county should be removed, so we will compare our results with and without these four observations.
+
+### Model Comparison
+```{r}
+lm_reduced <- lm(
+  mental_distress_pct ~ physical_inactivity_pct +
+    median_income + median_age + pct_high_school_or_higher,
+  data = subset(county_data,
+                !county %in% c("Clark", "Kenosha", "Menominee", "Pierce"))
+)
+
+summary(lm_reduced)
+
+round(cbind(
+  Original = coef(lm),
+  Without_Outliers = coef(lm_reduced)
+), 5)
+```
+
+The coefficients remain fairly similar after excluding Clark, Kenosha, and Menominee. Physical inactivity decreases from 0.339 to 0.292, and median age changes from -0.205 to -0.183. Education's coefficient stays positive and changes only slightly, while median income remains negative with a similar coefficient. All four predictors are still statistically significant, and none of the relationships change direction. This suggests that although the three counties have some influence on the model, our main findings are not entirely dependent on them. Since these are legitimate county observations, it seems reasonable to keep all 72 counties in our primary model.
+
+## Model Validation
+
+To validate our model, we'll be performing Leave-One-Out Cross-Validation (LOOCV). For every county, we'll:
+1. Temporarily remove that county from the dataset.
+2. Train our regression model using the remaining 71 counties.
+3. Predict the removed county's mental distress rate.
+4. Record the difference between its actual and predicted values.
+We'll repeat this process 72 times, once for each county. Afterwards, we'll interpret three values that tell us how predictive our model is: mean absolute error (MAE), root mean squared error (RMSE), and cross-validated R-squared.
+
+```{r}
+predictions <- numeric(nrow(county_data))
+
+for (i in 1:nrow(county_data)) {
+
+  train_data <- county_data[-i, ]
+
+  cv_model <- lm(
+    mental_distress_pct ~ physical_inactivity_pct +
+      median_income + median_age + pct_high_school_or_higher,
+    data = train_data
+  )
+
+  predictions[i] <- predict(cv_model, newdata = county_data[i, ])
+}
+
+actual <- county_data$mental_distress_pct
+
+MAE <- mean(abs(actual - predictions))
+
+RMSE <- sqrt(mean((actual - predictions)^2))
+
+CV_R2 <- 1 - sum((actual - predictions)^2) /
+             sum((actual - mean(actual))^2)
+
+c(MAE = MAE, RMSE = RMSE, CV_R2 = CV_R2)
+```
+
+The results of the leave-one-out cross-validation appear promising. Our model has an MAE of approximately 0.511 percentage points, meaning that predictions are off by about half a percentage point on average. The RMSE is slightly higher at 0.624 percentage points, suggesting that larger prediction errors do not increase our overall error dramatically. The cross-validated R-squared is 0.738, compared to our original R-squared of 0.779. Although the predictive performance is somewhat lower than the initial model fit, this relatively small decrease suggests that the model is not substantially overfitting our data. The five counties with the largest prediction errors are Kenosha, Menominee, Polk, Pierce, and Wood, with the first two also appearing in our earlier regression diagnostics. Overall, the model seems reasonably accurate at predicting the published mental distress estimates for Wisconsin counties.
+
+### Plot
+```{r}
+plot(actual, predictions,
+     main = "LOOCV: Actual vs. Predicted Mental Distress",
+     xlab = "Actual Mental Distress (%)",
+     ylab = "Predicted Mental Distress (%)",
+     col = "lightblue",
+     pch = 19)
+
+abline(a = 0, b = 1, col = "red", lwd = 2)
+```
+The scatterplot of actual vs. predicted mental distress rates appears to show a fairly strong relationship, which is consistent with our cross-validated R-squared of 0.738. Overall, the model seems reasonably accurate, with an MAE of approximately 0.511 percentage points. However, some counties deviate noticeably from the line representing perfect predictions. Although the predictions are not perfect, the results suggest that our model performs fairly well when predicting counties excluded from the training data.
+
+### Counties with Highest Prediction Errors
+```{r}
+cv_results <- data.frame(
+  county = county_data$county,
+  actual = actual,
+  predicted = predictions,
+  absolute_error = abs(actual - predictions)
+)
+
+head(cv_results[order(-cv_results$absolute_error), ])
+```
+
+The counties with the largest prediction errors are Kenosha, Menominee, Polk, Pierce, and Wood. Kenosha had the largest absolute error at approximately 1.68 percentage points, followed by Menominee at 1.45 and Polk at 1.41. Interestingly, the model underestimated the estimated mental distress rate for five of the six counties with the largest errors, with Wood being the exception. Kenosha and Menominee also appeared in our earlier regression diagnostics, suggesting that these counties are particularly difficult for our model to predict accurately. Although these errors are noticeably larger than our overall MAE of 0.511 percentage points, they do not seem large enough to undermine the model's overall predictive performance.
+
+# Limitations
+
+#### Interpretation Limitations
+
+Correlation is not causation. While we can say that these quantities are correlated and have a relationship, we cannot say, for instance, that increasing leisure physical activity will directly decrease mental distress. There may be confounding variables not accounted for. Additionally, this analysis cannot be generalized to individuals. It was performed using county-level data, not individuals. Any link discovered does not necessarily hold for individual people. 
+
+#### Data Limitations
+
+A major limitation of this analysis is that CDC PLACES data, one of the driving forces in our model, does not use directly observed prevalence, instead using modeled estimates. Our response variable comes from the PLACES data but is itself an estimate. This does not invalidate our analysis, but it provides another layer of estimation that could potentially be taking us further away from the true values. Another drawback of using CDC PLACES data is that the predictions themselves are modeled using demographic and socioeconomic factors, including age, education, and poverty. This means we are using these factors to predict a value that was already predicted once using them. As a result, our high R-squared and other results may partly be the effect of reproducing these existing relationships rather than independent patterns in mental distress. The CDC itself cautions researchers about this issue when using PLACES estimates in regression analyses.
+
+Another limitation of our data is the difference in timeframe. Our CDC PLACES data is from 2022, while our ACS data is a 5-year estimate from 2020-2024. This could potentially introduce inconsistencies in our model, particularly in counties undergoing demographic changes. Additionally, the estimates provided by CDC PLACES have their own uncertainty, which we did not account for in our model. Our model also weights all 72 counties equally, despite differences in population size. This makes sense for predicting individual counties, but is not practical for estimating mental distress across Wisconsin's whole population.
+
+#### Model and Predictive Limitations
+
+Because our data was only Wisconsin counties, our model may fail in other states with different governments, different healthcare systems, and different demographics. Additionally, our sample size was only 72 counties, which makes the model more sensitive to extreme observations. Another potential limitation is that counties that are geographically close to each other may share characteristics that affect mental distress, meaning that our observations may not be entirely independent. Our model and validation do not account for this.
+
+Further, our chosen method of validation, LOOCV, does not guarantee accuracy on new data. It was tested with the data on hand, and may fail to account for changes in future years, across states, or across demographics.
+
+# Conclusion
+
+#### Objective
+
+Our goal with this analysis was to determine how well we could predict Wisconsin county frequent mental distress prevalence using physical inactivity, median income, median age, and educational attainment, and our chosen method was a multiple linear regression using CDC PLACES data and Census Bureau ACS data.
+
+#### Model Fit
+
+Overall, our model fit fairly well. With an R-squared of 0.7788, we can say that roughly 78% of variation in county-level mental distress is explained by our predictors. All four of these predictors were statistically significant at the 0.01 level. 
+
+We discovered that higher physical inactivity is associated with higher mental distress, while a higher median age and income were related to a lower prevalence of mental distress. Interestingly, while on its own higher educational attainment was associated with lower mental distress, once we accounted for other variables, it became associated with higher mental distress. This demonstrates the importance of acknowledging the effect of other variables on potential relationships.
+
+#### Model Validation
+
+An important step of our analysis was determining the predictive accuracy of our model. We did this by performing a Leave-One-Out Cross-Validation, a technique in which you remove one data point, fit a model without it, and measure the difference between the true value of the removed data point and its predicted value. We obtained a mean absolute error of 0.511, meaning our predictions differed from the true frequent mental distress prevalence of the county by approximately 0.511 percentage points on average. Our root mean squared error, a metric that more harshly punishes large errors, was 0.624, indicating that larger errors don't have a major effect on our overall error. Finally, the small difference between our initial R-squared 0.7788 and our cross-validated R-squared of 0.738 suggests that our model is not overfitting. 
+
+#### Limitations
+
+There were a few limitations in our analysis. These are discussed in detail in the limitations section, but certain counties such as Kenosha and Menominee were difficult to predict. Additionally, our data relied on estimates from the CDC which already accounted for some of our variables, rather than individual observations.
+
+#### Future Improvement and Further Research
+
+Testing additional predictors or nonlinear factors could lead to a potentially better model. Additionally, training on data from other years, other states, or other sources that avoid the pitfalls of ours could lead to potentially more informative models. Another possible improvement would be to explore fractional logistic regression, which is specifically designed for predicting proportions between 0 and 1. Unlike linear regression, it would ensure that our predicted mental distress rates remain between 0% and 100%, potentially making it more appropriate for our response variable. 
