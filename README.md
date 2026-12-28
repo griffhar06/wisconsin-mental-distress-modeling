@@ -59,14 +59,14 @@ Higher physical inactivity was associated with higher frequent mental distress p
 
 ## Technologies
 
-R, RStudio, R Markdown, and statistical visualization and modeling tools.
+R, RStudio, R Markdown, tidyverse, car, corrplot, and statistical visualization and modeling tools.
 
 ## Repository Contents
 
 - `analysis.Rmd` — Complete reproducible analysis, including R code and interpretation.
 - `analysis.html` — Rendered version of the analysis.
 - `data/` — Source datasets and integrated county-level dataset.
-- `figures/` - Selected figures from the rendered analysis
+- `figures/` — Selected figures from the rendered analysis.
 
 ## Reproducing the Analysis
 
