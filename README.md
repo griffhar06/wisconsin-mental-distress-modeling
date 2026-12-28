@@ -71,7 +71,7 @@ R, RStudio, R Markdown, and statistical visualization and modeling tools.
 1. Clone or download this repository.
 2. Ensure the required CSV files are located in the `data/` directory.
 3. Open `analysis.Rmd` in RStudio.
-4. Install any required R packages and knit the document to HTML.
+4. Install the required R packages using `install.packages(c("rmarkdown", "knitr", "tidyverse", "car", "corrplot"))` and knit the document to HTML.
 
 ## Author
 
