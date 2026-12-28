@@ -422,7 +422,7 @@ round(cbind(
 ), 5)
 ```
 
-The coefficients remain fairly similar after excluding Clark, Kenosha, and Menominee. Physical inactivity decreases from 0.339 to 0.292, and median age changes from -0.205 to -0.183. Education's coefficient stays positive and changes only slightly, while median income remains negative with a similar coefficient. All four predictors are still statistically significant, and none of the relationships change direction. This suggests that although the three counties have some influence on the model, our main findings are not entirely dependent on them. Since these are legitimate county observations, it seems reasonable to keep all 72 counties in our primary model.
+The coefficients remain fairly similar after excluding Clark, Kenosha, Menominee, and Pierce. Physical inactivity decreases from 0.339 to 0.292, and median age changes from -0.205 to -0.183. Education's coefficient stays positive and changes only slightly, while median income remains negative with a similar coefficient. All four predictors are still statistically significant, and none of the relationships change direction. This suggests that although the four counties have some influence on the model, our main findings are not entirely dependent on them. Since these are legitimate county observations, it seems reasonable to keep all 72 counties in our primary model.
 
 ## Model Validation
 
@@ -522,7 +522,7 @@ We discovered that higher physical inactivity is associated with higher mental d
 
 #### Model Validation
 
-An important step of our analysis was determining the predictive accuracy of our model. We did this by performing a Leave-One-Out Cross-Validation, a technique in which you remove one data point, fit a model without it, and measure the difference between the true value of the removed data point and its predicted value. We obtained a mean absolute error of 0.511, meaning our predictions differed from the true frequent mental distress prevalence of the county by approximately 0.511 percentage points on average. Our root mean squared error, a metric that more harshly punishes large errors, was 0.624, indicating that larger errors don't have a major effect on our overall error. Finally, the small difference between our initial R-squared 0.7788 and our cross-validated R-squared of 0.738 suggests that our model is not overfitting. 
+An important step of our analysis was determining the predictive accuracy of our model. We did this by performing a Leave-One-Out Cross-Validation, a technique in which you remove one data point, fit a model without it, and measure the difference between the observed value of the removed data point and its predicted value. WWe obtained a mean absolute error of 0.511, meaning our predictions differed from the published county-level frequent mental distress estimates by approximately 0.511 percentage points on average. Our root mean squared error, a metric that more harshly punishes large errors, was 0.624, indicating that larger errors don't have a major effect on our overall error. Finally, the small difference between our initial R-squared 0.7788 and our cross-validated R-squared of 0.738 suggests limited overfitting under this validation procedure.
 
 #### Limitations
 
