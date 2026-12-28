@@ -46,6 +46,8 @@ The model explained approximately 78% of the variation in published county-level
 | Cross-validated MAE | 0.511 percentage points |
 | Cross-validated RMSE | 0.624 percentage points |
 
+![Observed versus predicted mental distress prevalence](figures/loocv_predictions.png)
+
 Higher physical inactivity was associated with higher frequent mental distress prevalence, while higher median age and household income were associated with lower prevalence, holding the other predictors constant. Educational attainment exhibited a reversal in the direction of its association after accounting for the other variables.
 
 ## Limitations
