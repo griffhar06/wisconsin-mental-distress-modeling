@@ -930,14 +930,14 @@ cook_results[cook_results$cooks_distance &gt; 4/nrow(county_data), ]</code></pre
 Cook’s distances exceeding our threshold of 4/n = 0.056, so we will
 investigate further. Clark has the highest leverage (0.379), but a
 relatively small standardized residual (0.926). Pierce and Kenosha have
-much lower leverage (0.071 and 0.054), but Kenosha has the largest
-standardized residual (2.751), and Pierce’s is the second largest
-(2.06). Menominee combines high leverage (0.282) with a fairly large
-standardized residual (2.058), giving it the highest Cook’s distance
-(0.333). This suggests that Menominee may have the greatest influence on
-the model. Exceeding the threshold does not necessarily mean that a
-county should be removed, so we will compare our results with and
-without these four observations.</p>
+much lower leverage (0.071 and 0.054), but both have relatively large
+standardized residuals (1.950 and 2.751, respectively). Menominee
+combines high leverage (0.282) with a fairly large standardized residual
+(2.058), giving it the highest Cook’s distance (0.333). This suggests
+that Menominee may have the greatest influence on the model. Exceeding
+the threshold does not necessarily mean that a county should be removed,
+so we will compare our results with and without these four
+observations.</p>
 </div>
 <div id="model-comparison" class="section level3">
 <h3>Model Comparison</h3>
@@ -1183,7 +1183,7 @@ relationships.</p>
 accuracy of our model. We did this by performing a Leave-One-Out
 Cross-Validation, a technique in which you remove one data point, fit a
 model without it, and measure the difference between the observed value
-of the removed data point and its predicted value. WWe obtained a mean
+of the removed data point and its predicted value. We obtained a mean
 absolute error of 0.511, meaning our predictions differed from the
 published county-level frequent mental distress estimates by
 approximately 0.511 percentage points on average. Our root mean squared
